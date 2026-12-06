@@ -34,31 +34,17 @@ jobs:
           fetch-depth: 0
           submodules: "recursive"
 
-      - name: Download Discord Social SDK
-        env:
-          GH_TOKEN: ${{ secrets.DISCORD_SDK_TOKEN }}
-          DISCORD_SDK_REPOSITORY: ${{ vars.DISCORD_SDK_REPOSITORY }}
+      - name: Fetch submodules if missing
         run: |
           set -euo pipefail
-
-          if [ -z "${GH_TOKEN:-}" ] || [ -z "${DISCORD_SDK_REPOSITORY:-}" ]; then
-            echo "::error::Configure the DISCORD_SDK_REPOSITORY Actions variable and DISCORD_SDK_TOKEN Actions secret."
-            exit 1
-          fi
-
-          mkdir -p app/libs
-          gh release download 'discord-sdk-1.10.19337' \
-            --repo "$DISCORD_SDK_REPOSITORY" \
-            --pattern 'discord_partner_sdk.aar' \
-            --dir app/libs \
-            --clobber
-
-          if ! printf '%s  %s\n' \
-            'b1b2491f1e1848c79fd6f1986d5aa1e0c8019e88a6e62c7be06b89e8e4870933' \
-            'app/libs/discord_partner_sdk.aar' | sha256sum --check --status; then
-            echo "::error::The Discord SDK AAR does not match the pinned 1.10.19337 build."
-            exit 1
-          fi
+          clone_if_empty() {
+            if [ -z "$(ls -A "$2" 2>/dev/null)" ]; then
+              rm -rf "$2"
+              git clone --depth 1 --recursive --shallow-submodules "$1" "$2"
+            fi
+          }
+          clone_if_empty https://github.com/LiteLDev/preloader-android app/src/main/cpp/preloader
+          clone_if_empty https://github.com/microsoft/libHttpClient app/src/main/cpp/libHttpClient
 
       - name: Prepare google-services.json
         env:
@@ -176,16 +162,15 @@ jobs:
         if: env.HAS_GOOGLE_SERVICES == 'true'
         run: ./gradlew assembleDebug assembleBeta assembleRelease
 
-      - name: Compile Debug Without Firebase Secrets
+      - name: Build Debug APK (no Firebase secrets)
         if: env.HAS_GOOGLE_SERVICES == 'false'
-        run: ./gradlew :app:compileDebugKotlin :app:compileDebugJavaWithJavac
+        run: ./gradlew assembleDebug
 
       - name: App Unit Tests
         if: env.HAS_GOOGLE_SERVICES == 'true'
         run: ./gradlew :app:testDebugUnitTest
 
       - name: Upload Debug APK
-        if: env.HAS_GOOGLE_SERVICES == 'true'
         uses: actions/upload-artifact@v4.6.2
         with:
           name: LeviLauncher-debug-apk
